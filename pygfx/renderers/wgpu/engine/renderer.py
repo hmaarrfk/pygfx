@@ -899,9 +899,7 @@ class WgpuRenderer(RootEventHandler, Renderer):
                 )
                 depth_tex = None
                 if step.USES_DEPTH:
-                    depth_tex = self._blender.get_texture_view(
-                        "depth_stencil", src_usage, create_if_not_exist=False
-                    )
+                    depth_tex = self._blender.get_depth_texture_view(src_usage)
                 step.render(command_encoder, color_tex, depth_tex, dst_tex)
                 # Pingpong
                 src_name, dst_name = dst_name, src_name

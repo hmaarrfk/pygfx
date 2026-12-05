@@ -63,11 +63,10 @@ default_targets = {
         wgpu.TextureFormat.rgba8unorm_srgb,
         usg.RENDER_ATTACHMENT | usg.COPY_SRC | usg.TEXTURE_BINDING,
     ),
-    # For depth we'd prefer 32bit precision.
-    # There's also depth24plus and depth24plus_stencil8, which resolves to either depth32float or depth24unorm,
-    # depending on the backend (desktop 32float, GL-based backends like Android 24unorm).
-    # But that means code like snapshot needs to cover both cases, so for now
-    # we force 32float and required the 'depth32float-stencil8' extension.
+    # For depth we prefer 32bit precision. With stencil, that is the
+    # 'depth32float-stencil8' feature; without it Blender.__init__ uses
+    # depth24plus_stencil8, which is depth32float or depth24unorm depending on
+    # the backend. Shaders read depth as f32 either way, and no code copies it.
     "depth_stencil": (
         wgpu.TextureFormat.depth32float_stencil8,
         usg.RENDER_ATTACHMENT | usg.COPY_SRC | usg.TEXTURE_BINDING,
@@ -193,6 +192,11 @@ class Blender:
         if enable_depth and enable_stencil:  # keep only depth_stencil
             all_targets.pop("depth")
             all_targets.pop("stencil")
+            if "depth32float-stencil8" not in self.device.features:
+                all_targets["depth_stencil"] = (
+                    wgpu.TextureFormat.depth24plus_stencil8,
+                    all_targets["depth_stencil"][1],
+                )
         elif enable_depth:
             all_targets["depth_stencil"] = all_targets.pop("depth")
             all_targets.pop("stencil")
@@ -259,6 +263,22 @@ class Blender:
                 )
             self._textures[name] = texture
 
+        return texture.create_view(usage=usage)
+
+    def get_depth_texture_view(self, usage):
+        """Get a view of the depth of the depth-stencil texture, e.g. for effect
+        passes. Returns None if the texture does not exist.
+        """
+        texture = self._textures.get("depth_stencil")
+        if texture is None:
+            return None
+        if "depth" in texture.format and "stencil" in texture.format:
+            # A bound view cannot have both the depth and the stencil aspect.
+            # The format of its view is that of the depth, e.g. depth32float.
+            depth_format = texture.format.replace("-stencil8", "")
+            return texture.create_view(
+                usage=usage, aspect="depth-only", format=depth_format
+            )
         return texture.create_view(usage=usage)
 
     def _get_texture_view_for_rendering(self, name):
