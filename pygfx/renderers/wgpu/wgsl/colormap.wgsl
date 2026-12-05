@@ -62,13 +62,20 @@ $$ if colormap_format == 'f32-load'
 // cannot be sampled with a filtering sampler, so read the texels with
 // textureLoad, and wrap and filter as the sampler would.
 
+// i modulo n, in 0..n-1 also for a negative i. The result only depends on %
+// of a non-negative i: wgpu-native on NVIDIA (driver 615) computes -4 % 5 as
+// 2, where WGSL defines it as -4.
+fn colormap_modulo(i: i32, n: i32) -> i32 {
+    return select(i % n, n - 1 - (-1 - i) % n, i < 0);
+}
+
 $$ for axis, wrap in [('x', colormap_wrap[0]), ('y', colormap_wrap[1]), ('z', colormap_wrap[2])]
 fn colormap_wrap_{{ axis }}(i: i32, n: i32) -> i32 {
     $$ if wrap == 'repeat'
-    return ((i % n) + n) % n;
+    return colormap_modulo(i, n);
     $$ elif wrap == 'mirror-repeat'
     let p = 2 * n;
-    let m = ((i % p) + p) % p;
+    let m = colormap_modulo(i, p);
     return select(m, p - 1 - m, m >= n);
     $$ else
     return clamp(i, 0, n - 1);  // 'clamp-to-edge'
