@@ -38,30 +38,20 @@ _HAS_PREFERRED_FEATURES = (
 
 def _preconfigure_wgpu_device():
 
-    # 'float32-filterable' (filtering samplers for float32 textures) is
-    # preferred, not required. Without it (e.g. some mobile GPUs) float32
-    # textures are bound unfilterable, and interpolated in the shader or sampled
-    # with 'nearest' (see binding.sampler_binding_for_texture). With wgpu-py <
-    # 0.32 it stays required.
+    # Preferred, not required, so that pygfx runs on devices that lack them
+    # (e.g. some mobile GPUs). With wgpu-py < 0.32 they stay required.
+    #
+    # * 'float32-filterable' (filtering samplers for float32 textures): without
+    #   it float32 textures are bound unfilterable, and interpolated in the
+    #   shader or sampled with 'nearest' (see binding.sampler_binding_for_texture).
+    # * 'depth32float-stencil8': the depth buffer of a renderer with both depth
+    #   and stencil. Without it that buffer is 'depth24plus-stencil8' (see
+    #   blender.py); the default renderer (no stencil) uses 'depth32float'.
+    preferred = {"float32-filterable", "depth32float-stencil8"}
     if _HAS_PREFERRED_FEATURES:
-        wgpu.preconfigure_default_device(
-            "pygfx", preferred_features={"float32-filterable"}
-        )
+        wgpu.preconfigure_default_device("pygfx", preferred_features=preferred)
     else:
-        wgpu.preconfigure_default_device(
-            "pygfx", required_features={"float32-filterable"}
-        )
-
-    wgpu.preconfigure_default_device(
-        "pygfx",
-        required_features={
-            # 'depth32float-stencil8' is required to enable stenciling with a
-            # guaranteed 32bit depth buffer. We *could* use 'depth24plus_stencil8'
-            # (which would be 32bit on desktop) but it would make some code
-            # (snapshot) more complex (f32 vs unorm).
-            "depth32float-stencil8",
-        },
-    )
+        wgpu.preconfigure_default_device("pygfx", required_features=preferred)
 
     if adapter_name := os.environ.get("PYGFX_WGPU_ADAPTER_NAME"):
         # Similar to https://github.com/gfx-rs/wgpu?tab=readme-ov-file#environment-variables
@@ -243,13 +233,15 @@ def enable_wgpu_features(*features):
     breaks that promise, and may cause your code to not work on e.g.
     mobile devices or certain operating systems.
 
-    Features can also be turned off by prefixing with "!". Use with care; some
-    parts of Pygfx will not function without the default features enabled
-    (e.g. "!depth32float-stencil8"). An exception is
-    ``enable_wgpu_features("!float32-filterable")``, which renders as on a
-    device without that feature: float32 images, volumes and colormaps are
-    then interpolated in the shader, and float32 texture maps of meshes,
-    background images and sprites are sampled with 'nearest'.
+    Features can also be turned off by prefixing with "!", e.g. to render as on
+    a device without them. Use with care. Pygfx works without the features it
+    enables by default:
+
+    * "!float32-filterable": float32 images, volumes and colormaps are
+      interpolated in the shader, and float32 texture maps of meshes,
+      background images and sprites are sampled with 'nearest'.
+    * "!depth32float-stencil8": a renderer with both depth and stencil uses a
+      'depth24plus-stencil8' depth buffer, which may have 24 bits of depth.
 
     This function must be called before before the first ``Renderer`` is created.
     It can be called multiple times to enable more features. Note that feature names
@@ -264,7 +256,7 @@ def enable_wgpu_features(*features):
     * https://docs.rs/wgpu/latest/wgpu/struct.Features.html for the features and their limitations in wgpu-core.
     """
     wgpu.preconfigure_default_device("pygfx", required_features=features)
-    # A feature that pygfx only prefers (float32-filterable) is turned off there too.
+    # A feature that pygfx only prefers (e.g. float32-filterable) is turned off there too.
     features_off = {f for f in features if f.startswith("!")}
     if features_off and _HAS_PREFERRED_FEATURES:
         wgpu.preconfigure_default_device("pygfx", preferred_features=features_off)
